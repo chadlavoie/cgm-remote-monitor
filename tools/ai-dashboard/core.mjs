@@ -205,19 +205,22 @@ export class Budget {
     } catch (e) {
       if (e.code !== "ENOENT")
         throw new Error("Budget ledger unreadable; requests blocked");
+      state = { day, spent: 0, requests: 0 };
     }
     if (
-      state &&
-      (!/^\d{4}-\d{2}-\d{2}$/.test(state.day) ||
-        !Number.isFinite(state.spent) ||
-        state.spent < 0 ||
-        !Number.isInteger(state.requests) ||
-        state.requests < 0)
+      state === null ||
+      typeof state !== "object" ||
+      Array.isArray(state) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(state.day) ||
+      !Number.isFinite(state.spent) ||
+      state.spent < 0 ||
+      !Number.isInteger(state.requests) ||
+      state.requests < 0
     )
       throw new Error("Invalid budget ledger");
-    if (state && state.day > day)
+    if (state.day > day)
       throw new Error("Clock moved backwards; requests blocked");
-    if (!state || state.day !== day) state = { day, spent: 0, requests: 0 };
+    if (state.day !== day) state = { day, spent: 0, requests: 0 };
     const cost = kind === "art" ? this.c.imageCost : this.c.textCost;
     if (
       state.requests + 1 > this.c.maxRequests ||

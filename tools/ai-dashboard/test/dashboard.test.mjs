@@ -183,6 +183,30 @@ test("corrupt ledger and invalid numeric config fail closed", (t) => {
   assert.throws(() => config({ TEXT_REQUEST_RESERVE_USD: "0" }));
   assert.throws(() => config({ AI_BASE_URL: "http://remote.example" }));
 });
+for (const raw of ["null", "false", "0", '\"\"', "true", "1", '\"ledger\"', "[]"]) {
+  test(`invalid ledger ${raw} blocks dispatch without resetting accounting`, async (t) => {
+    const c = fixture(t, {
+      base: "https://ai.test",
+      key: "dummy",
+      models: ["test-model"],
+    });
+    writeFileSync(c.ledger, raw);
+    let calls = 0;
+    const g = new Generator(c, async () => {
+      calls++;
+      return response("Unexpected dispatch");
+    });
+    const ctx = await loadContext(c, "demo");
+    for (const kind of ["text", "art"])
+      assert.throws(() => new Budget(c).reserve(kind), /Invalid budget ledger/);
+    await assert.rejects(g.run(ctx, request), /Invalid budget ledger/);
+    assert.equal(calls, 0);
+    assert.equal(readFileSync(c.ledger, "utf8"), raw);
+    assert.equal(g.pending.size, 0);
+    assert.equal(g.cache.size, 0);
+  });
+}
+
 test("failed calls retain reservation and are not cached or retried", async (t) => {
   const c = fixture(t, {
     base: "https://ai.test",
