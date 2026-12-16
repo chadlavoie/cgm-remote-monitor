@@ -33,6 +33,9 @@ function matchesValue (actual, condition) {
 
 function matchesQuery (document, query) {
   return Object.keys(query).every(function (field) {
+    if (field === '$or') {
+      return query[field].some(function (branch) { return matchesQuery(document, branch); });
+    }
     return matchesValue(document[field], query[field]);
   });
 }
@@ -189,6 +192,25 @@ describe('WebSocket database input validation', function () {
       done();
     });
   }
+
+  it('refuses edits and removals of stored read-only records', async function () {
+    const collection = collections.treatments;
+    const flags = ['isReadOnly', 'readOnly', 'readonly'];
+    for (const flag of flags) {
+      const doc = { _id: flag, notes: 'original', [flag]: true };
+      collection.documents.push(doc);
+      for (const [event, data] of [
+        ['dbUpdate', { notes: 'edited' }],
+        ['dbUpdateUnset', { notes: 1 }],
+        ['dbRemove', undefined]
+      ]) {
+        const reply = await emitWithReply(event, { collection: 'treatments', _id: flag, data });
+        reply.should.have.properties({ status: 422, rule: 'read-only' });
+      }
+      collection.documents.find(record => record._id === flag).should.eql(doc);
+    }
+    collection.writes.should.be.empty();
+  });
 
   function emitWithReply (event, message) {
     return new Promise(function (resolve) {
