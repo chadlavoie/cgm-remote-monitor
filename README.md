@@ -153,7 +153,7 @@ Older versions or other browsers might work, but are untested and unsupported. W
 
 ## Installation software requirements:
 
-- [Node.js](http://nodejs.org/) Node v20 LTS or later (v22, v24 also supported). Node versions that do not have the latest security patches will not be supported. Use [Install instructions for Node](https://nodejs.org/en/download/package-manager/) or use `bin/setup.sh`)
+- [Node.js](https://nodejs.org/) 22.24.0 or later on the Node 22 line, 24.24.0 or later on the Node 24 line, or 26.15.0 or later. Upgrade your runtime before upgrading Nightscout. For Docker installations, rebuild or pull the updated image. Use the [Node.js installation instructions](https://nodejs.org/en/download/package-manager/) or `bin/setup.sh`.
 - [MongoDB](https://www.mongodb.com/download-center?jmp=nav#community) 5.0.32 or later, 6.0.27 or later 
   NOTE: MongoDB 4.4 is *deprecated* and support for it will be removed in a future release. It still passes the automated tests, but MongoDB itself stopped supporting 4.4 in February 2024. Plan to upgrade, one major version at a time (4.4 to 5.0, then 6.0, and so on).
 
