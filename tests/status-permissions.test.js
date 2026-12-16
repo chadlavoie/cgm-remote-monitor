@@ -9,12 +9,13 @@ const express = require('express')
   ;
 
 describe('API3 status collection permissions', function () {
-  async function permissionsFor (grants) {
+  async function permissionsFor (grants, strictSettings = true) {
     const app = express();
     const shiro = shiroTrie.new();
     grants.forEach(function addGrant (grant) { shiro.add(grant); });
 
     app.set('API3_SECURITY_ENABLE', true);
+    app.set('API3_SETTINGS_STRICT_READ_ENABLED', strictSettings);
     app.set('collections', {
       entries: { colName: 'entries' }
       , treatments: { colName: 'treatments' }
@@ -50,6 +51,12 @@ describe('API3 status collection permissions', function () {
 
   it('reports wildcard read access without write permissions', async () => {
     const permissions = await permissionsFor(['api:*:read']);
+
+    permissions.should.eql({ entries: 'r', treatments: 'r', settings: '' });
+  });
+
+  it('reports legacy settings read access when strict settings reads are disabled', async () => {
+    const permissions = await permissionsFor(['api:*:read'], false);
 
     permissions.should.eql({ entries: 'r', treatments: 'r', settings: 'r' });
   });
