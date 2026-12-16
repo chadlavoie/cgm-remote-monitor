@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { createRequire } = require('module');
 const semver = require('semver');
@@ -18,6 +19,25 @@ function resolvedFrom (parent, name) {
 }
 
 describe('overridden dependency versions', function () {
+  it('keeps NYC file selection consistent for sync and async discovery', async function () {
+    const fromNyc = createRequire(require.resolve('nyc/package.json'));
+    const TestExclude = fromNyc('test-exclude');
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'nightscout-coverage-'));
+    try {
+      for (const file of ['lib/main.js', 'lib/sub/extra.js', 'lib/sub/data.json', 'lib/node_modules/pkg/index.js', 'tests/test.js']) {
+        const target = path.join(cwd, file);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, '');
+      }
+      const selector = new TestExclude({ ...require('../.nycrc.json'), cwd });
+      const expected = ['lib/main.js', 'lib/sub/extra.js'];
+      assert.deepStrictEqual(selector.globSync().sort(), expected);
+      assert.deepStrictEqual((await selector.glob()).sort(), expected);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   const ajvConsumers = ['har-validator', 'style-loader/node_modules/schema-utils', 'eslint'];
 
   ajvConsumers.forEach(function (parent) {
@@ -63,6 +83,8 @@ describe('advisory floors in the installed tree', function () {
     'follow-redirects': { 1: '1.16.3' },
     'node-forge': { 1: '1.4.5' },
     'qs': { 6: '6.17.2' },
+    'glob': { 14: '14.0.9' },
+    'minimatch': { 11: '11.0.13' },
     'semver': { 6: '6.3.2', 7: '7.8.6' },
     'socket.io-adapter': { 2: '2.5.9' },
     'terser': { 5: '5.51.4' },
