@@ -71,28 +71,63 @@ describe('renderer', () => {
   });
 
   describe('addBasals without an active profile', () => {
-    it('raises the profile dialog once however often the chart redraws', () => {
-      const alerts = [];
-      const savedWindow = global.window;
-      global.window = { alert: message => alerts.push(message), location: {} };
-
+    it('clears stale basal paths without interrupting redraws', () => {
+      let cleared = 0;
       const mockClient = {
-        settings: {
-          isEnabled: () => true
-          , extendedSettings: { basal: { render: 'default' } }
-        }
-        , sbx: { data: { profile: null } }
-        , chart: { createAdjustedRange: () => [new Date(0), new Date(1)] }
-        , translate: value => value
+        settings: {isEnabled: () => true, extendedSettings: { basal: { render: 'default' } }},
+        sbx: {data: {profile: null}},
+        chart: {
+          createAdjustedRange: () => [new Date(0), new Date(1)],
+          basals: {selectAll: () => ({remove: () => {cleared++;}})}
+        },
+        translate: value => value
       };
-
       const basals = renderer(mockClient, {});
       basals.addBasals(mockClient);
       basals.addBasals(mockClient);
-      basals.addBasals(mockClient);
-
-      alerts.length.should.equal(1);
-      global.window = savedWindow;
+      cleared.should.equal(2);
     });
+
+    it('shows an inline notice and offers the token-preserving editor only if permitted', () => {
+      const { JSDOM } = require('jsdom');
+      const dom = new JSDOM('<div class="bgStatus"><div class="majorPills"></div></div>');
+      const oldDocument = global.document;
+      global.document = dom.window.document;
+      const permissions = new Set(['api:profile:read']);
+      let enabled = true;
+      const mockClient = {
+        settings: {isEnabled: () => enabled, extendedSettings: {basal: {render: 'default'}}},
+        sbx: {data: {profile: null}},
+        chart: {
+          createAdjustedRange: () => [new Date(0), new Date(1)],
+          basals: {selectAll: () => ({remove: () => {}})}
+        },
+        authorized: {},
+        isAuthorized: permission => permissions.has(permission),
+        browserUtils: {queryParms: () => ({token: 'demo+role&value'})},
+        translate: value => value
+      };
+      const basals = renderer(mockClient, {});
+      try {
+        basals.addBasals(mockClient);
+        const notice = document.getElementById('profile-setup');
+        notice.getAttribute('role').should.equal('status');
+        notice.textContent.should.equal('No active basal profile');
+        (notice.querySelector('a') === null).should.equal(true);
+        permissions.add('api:profile:update');
+        basals.addBasals(mockClient);
+        notice.querySelector('a').getAttribute('href').should.equal('/profile?token=demo%2Brole%26value');
+        permissions.delete('api:profile:read');
+        basals.addBasals(mockClient);
+        (notice.querySelector('a') === null).should.equal(true);
+        enabled = false;
+        basals.addBasals(mockClient);
+        (document.getElementById('profile-setup') === null).should.equal(true);
+      } finally {
+        global.document = oldDocument;
+        dom.window.close();
+      }
+    });
+
   });
 });
