@@ -193,25 +193,6 @@ describe('WebSocket database input validation', function () {
     });
   }
 
-  it('refuses edits and removals of stored read-only records', async function () {
-    const collection = collections.treatments;
-    const flags = ['isReadOnly', 'readOnly', 'readonly'];
-    for (const flag of flags) {
-      const doc = { _id: flag, notes: 'original', [flag]: true };
-      collection.documents.push(doc);
-      for (const [event, data] of [
-        ['dbUpdate', { notes: 'edited' }],
-        ['dbUpdateUnset', { notes: 1 }],
-        ['dbRemove', undefined]
-      ]) {
-        const reply = await emitWithReply(event, { collection: 'treatments', _id: flag, data });
-        reply.should.have.properties({ status: 422, rule: 'read-only' });
-      }
-      collection.documents.find(record => record._id === flag).should.eql(doc);
-    }
-    collection.writes.should.be.empty();
-  });
-
   function emitWithReply (event, message) {
     return new Promise(function (resolve) {
       socket.emit(event, message, resolve);
@@ -305,6 +286,27 @@ describe('WebSocket database input validation', function () {
     storageAccesses.should.equal(0);
     collections.treatments.documents.length.should.equal(0);
     collections.treatments.writes.length.should.equal(0);
+  });
+
+  it('refuses edits and removals of stored read-only records', async function () {
+    const auth = await emitWithReply('authorize', { secret: 'test-writer' });
+    auth.write.should.equal(true);
+    const collection = collections.treatments;
+    const flags = ['isReadOnly', 'readOnly', 'readonly'];
+    for (const flag of flags) {
+      const doc = { _id: flag, notes: 'original', [flag]: true };
+      collection.documents.push(doc);
+      for (const [event, data] of [
+        ['dbUpdate', { notes: 'edited' }],
+        ['dbUpdateUnset', { notes: 1 }],
+        ['dbRemove', undefined]
+      ]) {
+        const reply = await emitWithReply(event, { collection: 'treatments', _id: flag, data });
+        reply.should.have.properties({ status: 422, rule: 'read-only' });
+      }
+      collection.documents.find(record => record._id === flag).should.have.properties({ notes: 'original', [flag]: true });
+    }
+    collection.writes.should.be.empty();
   });
 
   it('uses literal equality selectors on successful exact dedup paths', async function () {

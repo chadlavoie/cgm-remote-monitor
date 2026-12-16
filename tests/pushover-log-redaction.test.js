@@ -58,7 +58,7 @@ describe('pushover log redaction', function () {
   it('does not log the provider result or recipient key', function (done) {
     const env = { settings: { baseURL: 'https://nightscout.test' }
       , extendedSettings: { pushover: { userKey: USER, apiToken: 'tok' } }, levels };
-    const Pushover = require('../lib/server/pushover-client');
+    const Pushover = require('pushover-notifications');
     const origSend = Pushover.prototype.send;
     Pushover.prototype.send = function (msg, cb) { cb(null, JSON.stringify({ receipt: RECEIPT })); };
     const pushover = require('../lib/plugins/pushover')(env, { levels });
