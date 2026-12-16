@@ -211,22 +211,29 @@ describe('profile-derived browser sinks', function () {
     should(env.window.profileInjected).equal(undefined);
   });
 
-  it('keeps treatment editor profile option values exact while rendering names as text', function () {
+  it('preserves treatment units, time and exact profile options when saving edits', function () {
     setupDom('<div id="treatments-report"></div>');
 
+    let dialogButtons;
+    let request;
+    let completeRequest;
+    let refreshes = 0;
     var client = {
       careportal: {
         events: []
         , resolveEventName: function (value) { return value; }
       }
+      , hashauth: {isAuthenticated: function () { return true; }}
+      , headers: function () { return {}; }
       , profilefunctions: {
         listBasalProfiles: function () { return profileNames; }
       }
       , sbx: {
         data: {
           profile: {
-            applyTimezone: function (value) { return value; }
-            , parseInTimezone: function (value) { return moment(value); }
+            applyTimezone: function (value) { return value.utc(); }
+            , parseInTimezone: function (value) { return moment.utc(value); }
+            , getCurrentProfile: function () { return {units: 'mg/dL'}; }
           }
         }
       }
@@ -237,26 +244,45 @@ describe('profile-derived browser sinks', function () {
     var reportPlugins = {
       consts: {ORDER_NEWESTONTOP: 'newest'}
       , utils: {localeDate: function (value) { return value; }}
+      , show: function () { refreshes++; }
     };
     env.window.Nightscout = {client: client, report_plugins: reportPlugins};
 
     var plugin = require('../lib/report_plugins/treatments')();
     $('body').append(plugin.html(client));
     $.fn.dialog = function (options) {
-      if (options && options.open) options.open.call(this[0]);
+      if (options && options.open) {
+        dialogButtons = options.buttons;
+        options.open.call(this[0]);
+      }
       return this;
     };
 
-    plugin.report({
-      '2025-01-01': {
-        treatments: [{
-          _id: 'treatment-id'
-          , created_at: '2025-01-01T00:00:00.000Z'
-          , eventType: 'Note'
-        }]
-      }
-    }, ['2025-01-01'], {order: 'oldest', units: 'mg/dl'});
-    $('.editTreatment').trigger('click');
+    $.ajax = function (options) {
+      request = options;
+      return {
+        done: function (callback) {
+          completeRequest = callback;
+          return this;
+        }
+        , fail: function () { return this; }
+      };
+    };
+
+    const day = '2025-01-01';
+    const createdAt = day + 'T00:12:34.567Z';
+    const record = {_id: 'treatment-id', created_at: createdAt, utcOffset: -240,
+      eventType: 'Note', glucose: 180, units: 'mg/dl', date: Date.parse(createdAt)};
+    function renderReports () {
+      plugin.report({[day]: {treatments: [
+        record,
+        {_id: 'unlabelled-treatment', created_at: createdAt, eventType: 'Note', glucose: 90}
+      ]}}, [day], {order: 'oldest', units: 'mmol'});
+    }
+    renderReports();
+    $('.border_bottom').eq(0).children().eq(3).text().should.equal('10');
+    $('.border_bottom').eq(1).children().eq(3).text().should.equal('5');
+    $('.editTreatment').first().trigger('click');
 
     var options = $('#rped_profile option');
     options.length.should.equal(profileNames.length + 1);
@@ -267,6 +293,32 @@ describe('profile-derived browser sinks', function () {
     options.eq(3).text().should.equal(profileNames[2]);
     env.document.querySelectorAll('script, [onerror]').length.should.equal(0);
     should(env.window.profileInjected).equal(undefined);
+    $('#rped_glucoseValue').val().should.equal('10');
+    $('#rped_glucoseUnits').text().should.equal('(mmol/L)');
+
+    $('#rped_adnotes').val('edited note');
+    dialogButtons[0].click.call($('#rp_edittreatmentdialog')[0]);
+    request.contentType.should.equal('application/json');
+    const unchanged = JSON.parse(request.data);
+    unchanged.notes.should.equal('edited note');
+    unchanged.glucose.should.equal(record.glucose);
+    unchanged.units.should.equal(record.units);
+    unchanged.created_at.should.equal('2024-12-31T20:12:34.567-04:00');
+    unchanged.date.should.equal(record.date);
+    refreshes.should.equal(0);
+    completeRequest();
+    refreshes.should.equal(1);
+
+    renderReports();
+    $('.editTreatment').first().trigger('click');
+    $('#rped_glucoseValue').val('11.2');
+    $('#rped_eventTimeValue').val('01:32');
+    dialogButtons[0].click.call($('#rp_edittreatmentdialog')[0]);
+    const changed = JSON.parse(request.data);
+    changed.glucose.should.equal(11.2);
+    changed.units.should.equal('mmol');
+    changed.created_at.should.equal('2025-01-01T01:32:34.567+00:00');
+    changed.date.should.equal(Date.parse('2025-01-01T01:32:34.567Z'));
   });
 
   it('keeps profile editor option values exact while rendering names as text', function () {
