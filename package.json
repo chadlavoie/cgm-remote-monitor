@@ -136,7 +136,7 @@
     "moment-timezone": "^0.5.31",
     "moment-timezone-data-webpack-plugin": "^1.5.0",
     "mongo-url-parser": "^1.0.2",
-    "mongodb": "^5.9.2",
+    "mongodb": "^7.10.0",
     "mongomock": "^0.1.2",
     "nightscout-connect": "0.1.0",
     "node-cache": "^4.2.1",
@@ -151,6 +151,7 @@
     "simple-statistics": "^0.7.0",
     "socket.io": "~4.8.3",
     "socket.io-client": "^4.8.3",
+    "socks": "2.8.10",
     "stream-browserify": "^3.0.0",
     "style-loader": "^0.23.1",
     "swagger-ui-dist": "^4.13.2",
@@ -222,9 +223,6 @@
       "form-data": "2.5.6",
       "qs": "6.17.2",
       "tough-cookie": "4.1.4"
-    },
-    "mongodb": {
-      "mongodb-connection-string-url": "3.0.2"
     },
     "brace-expansion@^1.0.0": "1.1.21",
     "brace-expansion@^2.0.0": "2.1.7",
