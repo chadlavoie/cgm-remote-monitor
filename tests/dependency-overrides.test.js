@@ -56,7 +56,17 @@ describe('advisory floors in the installed tree', function () {
     'ip-address': { 10: '10.7.1' },
     'fast-uri': { 3: '3.1.8' },
     'axios': { 0: '0.34.0' },
-    'dompurify': { 3: '3.4.16' },
+    'dompurify': { 3: '3.5.1' },
+    'cross-spawn': { 7: '7.1.2' },
+    'engine.io': { 6: '6.6.13' },
+    'engine.io-client': { 6: '6.6.9' },
+    'follow-redirects': { 1: '1.16.3' },
+    'node-forge': { 1: '1.4.5' },
+    'qs': { 6: '6.17.2' },
+    'semver': { 6: '6.3.2', 7: '7.8.6' },
+    'socket.io-adapter': { 2: '2.5.9' },
+    'terser': { 5: '5.51.4' },
+    'ws': { 7: '7.5.15', 8: '8.23.2' },
     'webpack-dev-middleware': { 8: '8.3.0' }
   };
 
