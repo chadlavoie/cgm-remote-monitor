@@ -2,7 +2,6 @@
 'use strict';
 
 var consts = require('../../lib/constants');
-var logPrivacy = require('../../lib/server/log-privacy');
 
 const MAX_BG_MMOL = 22;
 const MAX_BG_MGDL = MAX_BG_MMOL * consts.MMOL_TO_MGDL;
@@ -63,7 +62,7 @@ module.exports = function fitTreatmentsToBGCurve (ddata, env, ctx) {
     treatment.eventType = treatment.eventType || '';
 
     if (treatment.glucose && isNaN(treatment.glucose)) {
-      console.warn('found an invalid glucose value', logPrivacy.recordForLog(treatment, { collection: 'treatments', debug: logPrivacy.debugLogging(env) }));
+      console.warn('found an invalid glucose value');
     } else if (treatment.glucose && treatment.units) {
       // 'mmol', 'mmol/L', 'mmol/l' are mmol/L; anything else is mg/dl, as profile.getUnits() reads it
       if (String(treatment.units).toLowerCase().includes('mmol')) {
