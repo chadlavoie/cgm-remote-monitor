@@ -182,6 +182,17 @@ describe('pluginbase (modern jsdom)', function () {
     pill.trigger($.Event('mouseover', { pageX: 0, pageY: 0 }));
     tooltip.text().should.containEql('CGM');
     tooltip.css('display').should.not.equal('none');
+
+    base.updatePillText(plugin, { label: 'mg/dl', value: 0, info: [{ label: 'Device', value: 'Updated' }] });
+    tooltip.text().should.containEql('Updated');
+    base.updatePillText(plugin, { hide: true });
+    pill.hasClass('hidden').should.equal(true);
+    tooltip.css('display').should.equal('none');
+    base.updatePillText(plugin, { label: 'mg/dl', value: 0, info: [{ label: 'Device', value: 'Restored' }] });
+    pill.hasClass('hidden').should.equal(false);
+    pill.find('em').text().should.equal('0');
+    pill.trigger($.Event('mouseover', { pageX: 0, pageY: 0 }));
+    tooltip.text().should.containEql('Restored');
     pill.trigger('mouseout');
 
     base.updatePillText(plugin, { label: 'mg/dl', value: 6 });
