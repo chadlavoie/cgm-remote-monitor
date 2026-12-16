@@ -67,6 +67,28 @@ function containsMembers(requiredMembers, arrayToCheck, propertiesToCompare) {
 describe('API3 SEARCH INPUT', function() {
   const input = require('../lib/api3/generic/search/input');
 
+  it('preserves regex text and accepts configured custom fields', function () {
+    const fields = require('../lib/api3/generic/search/regex-fields')('entries', 'entries.custom.channel');
+    const req = { query: { filter_parameters: 'custom.channel$re=001 device$re=^sensor' } };
+
+    input.parseFilter(req, {}, fields).should.eql([
+      { field: 'custom.channel', operator: 're', value: '001' },
+      { field: 'device', operator: 're', value: '^sensor' }
+    ]);
+  });
+
+  it('returns 400 for a regex on a field outside the collection allowlist', function () {
+    const fields = require('../lib/api3/generic/search/regex-fields')('entries');
+    const statusCodes = [];
+    const res = {
+      status(code) { statusCodes.push(code); return this; },
+      json() {}
+    };
+
+    (input.parseFilter({ query: { 'custom.channel$re': 'sensor' } }, res, fields) === null).should.be.true();
+    statusCodes.should.eql([400]);
+  });
+
   it('should ignore non-scalar filter_parameters values without string coercion', function() {
     const maliciousValue = {
       length: 1e100

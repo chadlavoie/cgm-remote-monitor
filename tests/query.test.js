@@ -304,3 +304,31 @@ describe('query', function ( ) {
     });
   });
 });
+
+
+describe('Regular expression query limits', function () {
+  const assert = require('node:assert/strict');
+  const query = require('../lib/server/query');
+  const safeRegex = require('../lib/server/safe-regex');
+
+  it('allows a literal search at the limit and rejects a longer literal', function () {
+    const pattern = 'a'.repeat(512);
+    assert.equal(query({ find: { device: { $regex: pattern } } }).device.$regex, pattern);
+    assert.throws(() => query({ find: { device: { $regex: pattern + 'a' } } }),
+      { code: 'UNSAFE_REGEX' });
+  });
+
+  it('adds a time budget to regex filters and leaves equality reads alone', function () {
+    const budgets = [];
+    const cursor = { maxTimeMS(ms) { budgets.push(ms); return this; } };
+    assert.equal(safeRegex.withRegexTimeout(cursor, { device: 'test' }), cursor);
+    assert.deepEqual(budgets, []);
+    assert.equal(safeRegex.withRegexTimeout(cursor, { $and: [{ device: { $in: [/^test/] } }] }), cursor);
+    assert.deepEqual(budgets, [safeRegex.regexTimeMS()]);
+  });
+
+  it('accepts simple alternatives and escaped quantifiers as literal characters', function () {
+    assert.equal(safeRegex.validate('^(a|b)+$'), '^(a|b)+$');
+    assert.equal(safeRegex.validate('^[+*]+$'), '^[+*]+$');
+  });
+});

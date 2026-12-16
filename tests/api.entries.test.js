@@ -262,6 +262,15 @@ describe('Entries REST api', function ( ) {
       });
   });
 
+  it('/times/echo enforces the grouping depth before expanding a pattern', function () {
+    var grouped = depth => encodeURIComponent('('.repeat(depth) + 'test' + ')'.repeat(depth));
+
+    return request(self.app)
+      .get('/times/echo/' + grouped(10) + '/T.json').expect(200)
+      .then(() => request(self.app).get('/times/echo/' + grouped(11) + '/T.json')
+        .expect(400).expect(res => res.body.message.should.equal('Pattern too deeply nested')));
+  });
+
   describe('brace patterns are capped at 2000 expansions', function ( ) {
     // Six chained groups of ten alternatives: a million patterns.
     var million = '20' + '{0..9}'.repeat(6);

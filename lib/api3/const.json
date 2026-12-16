@@ -18,7 +18,8 @@
     "GONE": 410,
     "PRECONDITION_FAILED": 412,
     "UNPROCESSABLE_ENTITY": 422,
-    "INTERNAL_ERROR": 500
+    "INTERNAL_ERROR": 500,
+    "SERVICE_UNAVAILABLE": 503
   },
 
   "MSG": {
@@ -31,6 +32,7 @@
     "HTTP_400_BAD_FIELD_APP": "Bad or missing app field",
     "HTTP_400_BAD_SKIP": "Parameter skip out of tolerance",
     "HTTP_400_SORT_SORT_DESC": "Parameters sort and sort_desc cannot be combined",
+    "HTTP_400_UNSUPPORTED_FILTER_FIELD": "Unsupported filter field {0}",
     "HTTP_400_UNSUPPORTED_FILTER_OPERATOR": "Unsupported filter operator {0}",
     "HTTP_400_IMMUTABLE_FIELD": "Field {0} cannot be modified by the client",
     "HTTP_401_BAD_TOKEN": "Bad access token or JWT",
