@@ -1,5 +1,9 @@
 # APIv3: Socket.IO alarm channel
 
+Serve the example from the Nightscout origin or add the viewer's origin to
+[`SOCKET_ALLOWED_ORIGINS`](../../../docs/proposals/trusted-proxy-migration.md#live-browser-connections).
+Use your Nightscout server URL and the credentials required for the subscription.
+
 ### Complete sample client code
 ```html
 <!DOCTYPE html>

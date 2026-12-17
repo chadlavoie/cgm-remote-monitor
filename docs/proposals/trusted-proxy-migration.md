@@ -182,6 +182,25 @@ The living per-platform matrix, with sources, is kept in the Nightscout
 ecosystem alignment programme docs
 (`docs/30-design/remedial/trust-proxy-deployment-matrix.md`).
 
+## Live browser connections
+
+Nightscout checks origins on Socket.IO polling and WebSocket requests for the
+dashboard, alarm and storage channels. The dashboard's own origin is allowed
+by default. Use `SOCKET_ALLOWED_ORIGINS` for external browser viewers running
+on known HTTP(S) origins. HTTP API CORS and Socket.IO authorization are
+configured separately.
+
+Keep the browser's Origin header intact. If the proxy rewrites Host or
+terminates TLS, set `X-Forwarded-Host` to the public host and port and
+`X-Forwarded-Proto` to the public scheme at the trusted edge. Restrict direct
+access to the backend. With `TRUST_PROXY=false`, Nightscout uses the direct
+connection's host and scheme.
+
+Modern browsers on HTTPS also identify their own origin with
+`Sec-Fetch-Site: same-origin`. Pass that header through as received. Older
+browsers or plain HTTP deployments can rely on the public host and scheme
+or an explicit origin in `SOCKET_ALLOWED_ORIGINS`.
+
 ## Validation
 
 `tests/client-ip.test.js` covers compatibility, explicit direct mode, CIDR trust,
