@@ -101,6 +101,14 @@ describe('A credential that is not a string is a failed sign-in', function () {
       (await api().get('/api/v1/entries.json').set('api-secret', token)).status.should.equal(200);
     });
 
+    it('rejects an array at the shared subject lookup', async function () {
+      const token = await readerToken();
+      const storage = self.ctx.authorization.storage;
+      storage.findSubject(token).name.should.equal(SUBJECT);
+      should(storage.findSubject([token])).equal(null);
+      storage.doesAccessTokenExist([token]).should.equal(false);
+    });
+
     it('is a failed sign-in over HTTP, in the query and in the body', async function () {
       const token = await readerToken();
       let before = failedSignIns();

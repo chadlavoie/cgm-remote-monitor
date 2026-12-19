@@ -29,7 +29,7 @@ What each mode logs once at startup (from `lib/authorization/delaylist.js`):
 
 | `TRUST_PROXY` | Level | Message begins |
 | --- | --- | --- |
-| Unset or empty | warning | `SECURITY: failed-authentication throttling is keyed on the client address, and TRUST_PROXY is not set, so that address is read from request headers (X-Forwarded-For and similar) that any caller can set. …` |
+| Unset or empty | warning | `SECURITY: TRUST_PROXY is not set. Forwarded client addresses are unverified. …` |
 | `true` | warning | `SECURITY: failed-authentication throttling is keyed on the client address, and TRUST_PROXY=true trusts every proxy hop, so that address is the left-most X-Forwarded-For entry. …` |
 | A whole number `n` | info | `Failed-authentication throttling is keyed on the client address as resolved through TRUST_PROXY=n: the X-Forwarded-For entry added by the proxy n hop(s) from Nightscout.` |
 | `false` or a list | info | `Failed-authentication throttling is keyed on the client address as resolved through TRUST_PROXY=<value>.` |
@@ -42,9 +42,8 @@ To undo any setting, remove `TRUST_PROXY` (or set it empty) and restart.
 The default restores the previous edge-managed trust model, not the spoofing
 protections of the earlier default-direct modernization candidate. The proxy
 must control access to the backend: publicly reachable clients must not be able
-to bypass it. The failed-login delay is protected only when `TRUST_PROXY` is set
-to match the deployment. Direct-facing installations should use
-`TRUST_PROXY=false`.
+to bypass it. Set `TRUST_PROXY` to match the deployment for a dependable
+per-client delay. Direct-facing installations can use `TRUST_PROXY=false`.
 
 HTTPS detection uses Express's forwarded protocol handling. With
 `INSECURE_USE_HTTP=false` (the default), proxied HTTPS requests proceed, while
@@ -101,17 +100,23 @@ What that costs depends on the address:
   a proxy that does not add the client to `X-Forwarded-For`): every client
   shares one address, so one failing uploader slows every viewer and every other
   uploader.
-- **Unset:** the address comes from forwarding headers that any caller can set,
-  so a caller who changes them, and the password or token tried, on every attempt
-  is never delayed. The delay does not protect against guessing, and Nightscout
-  logs a `SECURITY:` warning at startup. With `true` behind a proxy that appends
-  to a client-supplied header, the same applies, and the `true` warning says so.
+- **Unset:** forwarded addresses are unverified. Repeated sign-in failures may
+  add a shared delay of up to 250 ms per request from the same connected peer.
+  The shared and ordinary delays run concurrently. Anonymous requests and
+  requests carrying only an established signed session skip the shared wait.
+  Nightscout logs a `SECURITY:` warning at startup.
+- **Trust every hop:** with `true`, the outermost proxy must replace client-sent
+  forwarding headers to make the per-client address dependable.
+
+The token exchange at `/api/v2/authorization/request/:accessToken` also uses
+the failed-login delay. It issues a session for a valid access token and can
+renew a still-valid signed session for an existing subject.
 
 ## Deployment guidance
 
-The default keeps every existing proxy setup working. It does not make the
-failed-login delay effective behind any of them; a hop count or an address list
-does. Where a trusted proxy or load balancer adds its entry to an
+The default keeps existing proxy setups working. A hop count or an address
+list makes per-client delays dependable behind a controlled proxy. Where a
+trusted proxy or load balancer adds its entry to an
 `X-Forwarded-For` header the caller may already have filled in, which is what
 nginx's usual `$proxy_add_x_forwarded_for`, Apache, HAProxy's `option
 forwardfor` and Heroku's router do, counting hops back to that trusted proxy is

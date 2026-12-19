@@ -16,7 +16,7 @@ describe('Security of REST API3', function() {
 
 
   before(async () => {
-    self.http = await instance.create({ useHttps: false });
+    self.http = await instance.create({ useHttps: false, authFailDelay: 120 });
     self.https = await instance.create({ });
 
     let authResult = await authSubject(self.https.ctx.authorization.storage, [
@@ -34,6 +34,50 @@ describe('Security of REST API3', function() {
     self.https.ctx.bus.teardown();
   });
 
+
+  it('renews a signed session with its subject permissions', async () => {
+    const enclave = self.https.env.enclave;
+    const existing = enclave.signJWT({ accessToken: self.subject.apiRead.accessToken }, 60);
+    const renewed = await self.https.get('/api/v2/authorization/request/' + existing).expect(200);
+
+    renewed.body.sub.should.equal(self.subject.apiRead.name);
+    renewed.body.exp.should.be.above(enclave.verifyJWT(existing).exp);
+    const jwt = renewed.body.token;
+    await self.https.get('/api/v3/test', jwt).expect(200);
+    await self.https.delete('/api/v3/entries/0123456789abcdef01234567', jwt).expect(403);
+  });
+
+  it('refuses expired sessions and requests without a token', async () => {
+    const expired = self.https.env.enclave.signJWT({ accessToken: self.subject.apiRead.accessToken }, -60);
+    const notifications = [];
+    const capture = notice => notifications.push(notice);
+
+    self.https.ctx.bus.on('admin-notify', capture);
+    try {
+      await self.https.get('/api/v2/authorization/request/' + expired).expect(401);
+      await self.https.get('/api/v2/authorization/request/').expect(404);
+    } finally {
+      self.https.ctx.bus.removeListener('admin-notify', capture);
+    }
+    notifications.should.eql([]);
+  });
+
+  it('requires a current subject when renewing a signed session', async () => {
+    const token = self.https.env.enclave.signJWT({ accessToken: 'removed-subject-0000000000000000' });
+    const response = await self.https.get('/api/v2/authorization/request/' + token).expect(401);
+
+    response.body.should.not.have.property('token');
+  });
+
+  it('applies the failed sign-in delay at the access-token exchange', async () => {
+    const exchange = '/api/v2/authorization/request/example-unknown-token';
+    await self.http.get(exchange).expect(401);
+
+    const started = Date.now();
+    const res = await self.http.get(exchange).expect(401);
+    (Date.now() - started).should.be.aboveOrEqual(90);
+    res.body.description.should.equal('Invalid/Missing');
+  });
 
   it('should require token', async () => {
     let res = await request(self.https.baseUrl)
