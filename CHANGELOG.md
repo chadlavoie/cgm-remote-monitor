@@ -6,6 +6,9 @@ All notable changes to cgm-remote-monitor are documented in this file.
 
 ### Fixed
 
+- **Low alarms:** A reading of 39 mg/dL now triggers the urgent low alarm
+  with both simple and predictive alarms. Values below 39 mg/dL still use
+  the sensor error handling. Backports nightscout/cgm-remote-monitor#9031.
 - **Server stopped by a token for a deleted subject:** Refuse a bearer token
   whose subject was deleted, or lost when the database was dropped, the same way
   as a wrong token. The token still verifies until it expires, and the first
