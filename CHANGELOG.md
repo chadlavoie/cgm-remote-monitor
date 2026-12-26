@@ -6,6 +6,9 @@ All notable changes to cgm-remote-monitor are documented in this file.
 
 ### Fixed
 
+- **Decimal commas in dose fields:** Careportal, Loop remote forms and the
+  Bolus Wizard read `7,5` as 7.5 across browsers. Ambiguous entries such as
+  `1,000` are rejected. Backports nightscout/cgm-remote-monitor#9037.
 - **Low alarms:** A reading of 39 mg/dL now triggers the urgent low alarm
   with both simple and predictive alarms. Values below 39 mg/dL still use
   the sensor error handling. Backports nightscout/cgm-remote-monitor#9031.

@@ -179,6 +179,34 @@ describe('careportal', function ( ) {
 
   });
 
+  it('rejects malformed glucose and clears it when the next event hides the field', function () {
+    var client = window.Nightscout.client;
+    client.init();
+    client.careportal.prepare();
+    var mocks = mockTreatmentPost();
+    var alerts = [];
+
+    try {
+      window.alert = function (message) { alerts.push(message); };
+      $('#eventType').val('BG Check').trigger('change');
+      $('#glucoseValue').val('1,000');
+      client.careportal.save();
+      assert.equal(mocks.treatment, undefined);
+      assert.deepEqual(alerts, ['Glucose Reading: 1,000 is not a valid number']);
+      assert.equal($('#glucoseValue').val(), '1,000');
+
+      $('#eventType').val('Exercise').trigger('change');
+      $('#duration').val('30');
+      client.careportal.save();
+      assert.equal($('#glucoseValue').val(), '');
+      assert.equal(mocks.treatment.eventType, 'Exercise');
+      assert.equal(mocks.treatment.glucose, undefined);
+      assert.equal(alerts.length, 1);
+    } finally {
+      restoreTreatmentPost(mocks);
+    }
+  });
+
   [
     {
       time: '2024-10-25T23:00:00-05:00'
