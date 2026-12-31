@@ -2,11 +2,13 @@
 
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 const express = require('express');
 const request = require('supertest');
 const api = require('../lib/api');
 const boot = require('../lib/server/bootevent');
 const createEnv = require('../lib/server/env');
+const createMealAnalysis = require('../lib/server/meal-analysis');
 
 const route = '/api/v1/meal-captures';
 const apiSecret = 'this is my long pass phrase';
@@ -20,6 +22,7 @@ describe('Meal capture API', function () {
   let ctx;
   let env;
   let uploader;
+  let viewer;
   const createdIds = [];
 
   function admin (req) {
@@ -45,6 +48,8 @@ describe('Meal capture API', function () {
       if (previousSecret === undefined) delete process.env.API_SECRET;
       else process.env.API_SECRET = previousSecret;
     }
+    env.openRouterApiKey = '';
+    env.openRouterModel = '';
     env.settings.authDefaultRoles = 'readable';
     env.settings.authFailDelay = 0;
     env.settings.enable = ['careportal', 'api'];
@@ -53,14 +58,15 @@ describe('Meal capture API', function () {
     app.use('/api/v1', api(env, ctx));
 
     const storage = ctx.authorization.storage;
-    const name = 'meal-capture-test-' + randomUUID();
-    await new Promise((resolve, reject) => {
-      storage.createSubject({ name, roles: ['meal-capture-upload'] }, err => {
-        if (err) reject(err);
-        else resolve();
+    async function subject(role) {
+      const name = 'meal-capture-test-' + randomUUID();
+      await new Promise((resolve, reject) => {
+        storage.createSubject({ name, roles: [role] }, err => err ? reject(err) : resolve());
       });
-    });
-    uploader = storage.subjects.find(subject => subject.name === name);
+      return storage.subjects.find(item => item.name === name);
+    }
+    uploader = await subject('meal-capture-upload');
+    viewer = await subject('meal-capture-view');
   });
 
   after(async function () {
@@ -70,12 +76,9 @@ describe('Meal capture API', function () {
         assert.ok([204, 404].includes(res.status));
       });
     }
-    if (uploader) {
+    for (const subject of [uploader, viewer].filter(Boolean)) {
       await new Promise((resolve, reject) => {
-        ctx.authorization.storage.removeSubject(uploader._id, err => {
-          if (err) reject(err);
-          else resolve();
-        });
+        ctx.authorization.storage.removeSubject(subject._id, err => err ? reject(err) : resolve());
       });
     }
   });
@@ -136,6 +139,83 @@ describe('Meal capture API', function () {
       .expect(401);
     await admin(request(app).delete(`${route}/${id}`)).expect(204);
     await admin(request(app).get(`${route}/${id}/photo`)).expect(404);
+  });
+
+  it('keeps original captures usable with analysis disabled and protects analysis reads and writes', async function () {
+    const id = newId();
+    await admin(upload(id)).send(png).expect(201);
+    const path = `${route}/${id}/analysis`;
+    await request(app).get(path).expect(401);
+    await request(app).get(path).set('api-secret', uploader.accessToken).expect(401);
+    await request(app).post(path).set('api-secret', viewer.accessToken).expect(401);
+    await request(app).get(path).set('api-secret', viewer.accessToken)
+      .expect(200, { enabled: false, runs: [], canReanalyze: false });
+    await admin(request(app).post(path)).expect(503);
+    const original = await admin(request(app).get(`${route}/${id}/photo`)).expect(200);
+    assert.deepEqual(original.body, png);
+  });
+
+  it('queues one first run and re-analyzes the same original while keeping the previous result', async function () {
+    const previous = ctx.mealAnalysis;
+    const model = 'test/vision';
+    const images = [];
+    let allowFirst;
+    const firstResult = new Promise(resolve => { allowFirst = resolve; });
+    const analysis = createMealAnalysis({ openRouterApiKey: 'test-key', openRouterModel: model }, ctx, {
+      async classifyPhoto(original, options) {
+        images.push({ original, model: options.model });
+        return images.length === 1 ? firstResult : { foods: ['Green apple'] };
+      }
+    });
+    ctx.mealAnalysis = analysis;
+    analysis.start();
+
+    const id = newId();
+    const path = `${route}/${id}/analysis`;
+    async function completed(count) {
+      for (let polls = 0; polls < 240; polls++) {
+        const state = await admin(request(app).get(path)).expect(200);
+        if (state.body.runs.length === count && state.body.runs[0].status === 'succeeded') return state.body;
+        await delay(25);
+      }
+      assert.fail('Meal analysis did not complete');
+    }
+
+    try {
+      await admin(upload(id)).send(png).expect(201);
+      const pending = await admin(request(app).get(path)).expect(200);
+      const firstId = pending.body.runs[0].id;
+      assert.ok(['queued', 'running'].includes(pending.body.runs[0].status));
+      assert.equal(pending.body.canReanalyze, true);
+      await admin(upload(id)).send(png).expect(200);
+      const active = await admin(request(app).post(path)).expect(202);
+      assert.deepEqual(active.body.runs.map(run => run.id), [firstId]);
+      allowFirst({ foods: ['Apple'] });
+      const first = await completed(1);
+      assert.deepEqual(first.runs[0].result, { foods: ['Apple'] });
+      assert.equal(first.runs[0].model, model);
+
+      const readOnly = await request(app).get(path).set('api-secret', viewer.accessToken).expect(200);
+      assert.equal(readOnly.body.canReanalyze, false);
+      await request(app).post(path).set('api-secret', viewer.accessToken).expect(401);
+
+      const second = await admin(request(app).post(path)).expect(202);
+      assert.notEqual(second.body.runs[0].id, firstId);
+      const done = await completed(2);
+      assert.deepEqual(done.runs[0].result, { foods: ['Green apple'] });
+      assert.deepEqual(done.runs[1], first.runs[0]);
+      assert.equal(images.length, 2);
+      for (const image of images) {
+        assert.deepEqual(image.original, { photo: png, contentType: 'image/png' });
+        assert.equal(image.model, model);
+      }
+      const original = await admin(request(app).get(`${route}/${id}/photo`)).expect(200);
+      assert.deepEqual(original.body, png);
+    } finally {
+      allowFirst({ foods: ['Apple'] });
+      analysis.stop();
+      ctx.mealAnalysis = previous;
+    }
   });
 
   it('rejects invalid capture IDs, metadata, and non-raster uploads', async function () {

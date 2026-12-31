@@ -62,6 +62,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md)
   - [Nightscout API](#nightscout-api)
     - [Example Queries](#example-queries)
     - [CarePortal meal photos and food weight](#careportal-meal-photos-and-food-weight)
+    - [OpenRouter meal photo analysis](#openrouter-meal-photo-analysis)
   - [Environment](#environment)
     - [Required](#required)
     - [Features](#features)
@@ -272,6 +273,39 @@ first receipt time. The response contains `id`, `capturedAt`, `contentType`,
 - `GET /api/v1/meal-captures/{id}/photo` returns the original bytes for viewing,
   export, or analysis.
 - `DELETE /api/v1/meal-captures/{id}` removes the capture with delete permission.
+
+### OpenRouter meal photo analysis
+
+Set both of these variables in the Nightscout container's runtime environment,
+then restart the container. Choose an OpenRouter model that accepts image inputs
+and returns text. This example uses [GPT-4.1 Mini](https://openrouter.ai/openai/gpt-4.1-mini).
+
+```yaml
+environment:
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+  OPENROUTER_MODEL: openai/gpt-4.1-mini
+```
+
+Supply `OPENROUTER_API_KEY` from your deployment's secret settings. With both
+variables configured, Nightscout queues a classification when a new CarePortal or
+device photo is saved. It sends the original image, including embedded camera
+metadata, and a food identification prompt to OpenRouter. Classification results
+are suggested food labels. They live with the capture and never update treatment
+carbs or insulin. [OpenRouter image inputs](https://openrouter.ai/docs/guides/overview/multimodal/image-understanding)
+
+In **Reports → Treatments**, open **View meal photo** on a treatment or under
+**Recent food captures**. Select **Re-analyze** to classify a saved photo again
+with the currently configured model. This also works for photos saved before
+analysis was enabled. The original image and earlier runs remain available with
+the model, time, and outcome of each run. A failed run can be retried with
+**Re-analyze**.
+
+- `GET /api/v1/meal-captures/{id}/analysis` returns the runs, newest first, and
+  indicates availability and whether the caller can re-analyze.
+- `POST /api/v1/meal-captures/{id}/analysis` queues a run and returns HTTP 202.
+  Repeat requests while a run is active return that run. The request needs
+  `api:meal-captures:view` and `api:meal-captures:analyze`. The built-in
+  `careportal` role and administrators have both permissions.
 
 ## Environment
 
