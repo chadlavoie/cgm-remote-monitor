@@ -113,7 +113,7 @@ describe('boluscalc quick-pick chooser rebuilds from the food data at open', fun
       , browserUtils: {
         toggleDrawer: function ( ) { }
         , closeDrawer: function ( ) { }
-        , getLastOpenedDrawer: null
+        , getLastOpenedDrawer: function () { return null; }
       }
     };
     boluscalc = require('../lib/client/boluscalc')(client, $);
