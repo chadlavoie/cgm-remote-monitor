@@ -101,7 +101,7 @@ describe('advisory floors in the installed tree', function () {
     'semver': { 6: '6.3.2', 7: '7.8.6' },
     'socket.io-adapter': { 2: '2.5.9' },
     'terser': { 5: '5.51.4' },
-    'ws': { 7: '7.5.15', 8: '8.23.2' },
+    'ws': { 7: '7.5.16', 8: '8.23.4' },
     'webpack-dev-middleware': { 8: '8.3.0' }
   };
 
