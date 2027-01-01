@@ -17,8 +17,8 @@ function json (data) {
   return {ok: true, json: async function () { return data; }};
 }
 
-function run (status, foods) {
-  return {status, model: 'test-model', requestedAt: timestamp, result: foods && {foods}};
+function run (status, foods, estimates) {
+  return {status, model: 'test-model', requestedAt: timestamp, result: foods && {foods, estimates}};
 }
 
 // Allow native disclosure toggle events and FileReader callbacks to run.
@@ -48,7 +48,9 @@ describe('Treatments report meal analysis', function () {
       headers: function () { return headers; },
       sbx: {data: {profile}},
       settings: {timeFormat: 24, units: 'mg/dl'},
-      translate: function (text) { return text; }
+      translate: function (text, options) {
+        return text.replace(/%(\d+)/g, function (match, index) { return options?.params?.[index - 1] ?? match; });
+      }
     };
     env.window.Nightscout = {client, report_plugins: {
       consts: {ORDER_NEWESTONTOP: 'newest'},
@@ -94,6 +96,15 @@ describe('Treatments report meal analysis', function () {
 
   it('keeps previous results visible, polls an open treatment photo and lets an authorized user re-analyze', async function () {
     const old = run('succeeded', ['<img src=x onerror=alert(1)>']);
+    const estimate = run('succeeded', ['Tortilla', 'Black beans'], {
+      items: [
+        {name: 'Tortilla', portion: '2 medium shells', weightGrams: 90, carbsGrams: 40, fatGrams: 5},
+        {name: 'Black beans', portion: '2 tablespoons', weightGrams: 40, carbsGrams: 8, fatGrams: 0}
+      ],
+      carbsGrams: 48,
+      fatGrams: 5,
+      foodWeightGrams: 130
+    });
     const queued = {enabled: true, canReanalyze: true, runs: [run('queued'), old]};
     let reads = 0;
     let writes = 0;
@@ -102,9 +113,11 @@ describe('Treatments report meal analysis', function () {
         return {ok: true, blob: async function () { return new env.window.Blob(['original'], {type: 'image/jpeg'}); }};
       }
       assert.equal(url, analysisUrl);
-      if (method === 'POST') return ++writes === 1 ? json(queued) : {ok: false, status: 409};
+      if (method === 'POST') {
+        return ++writes === 1 ? json({...queued, runs: [run('queued'), estimate, old]}) : {ok: false, status: 409};
+      }
       if (!reads++) return json(queued);
-      return json({enabled: true, canReanalyze: true, runs: [run('succeeded', ['Apple', 'Toast']), old]});
+      return json({enabled: true, canReanalyze: true, runs: [estimate, old]});
     });
     render(true);
 
@@ -120,13 +133,20 @@ describe('Treatments report meal analysis', function () {
     const [timer, poll] = timers.entries().next().value;
     timers.delete(timer);
     poll();
-    await until(function () { return $(disclosure).find('.meal-analysis-history').text().includes('Apple, Toast'); });
+    await until(function () { return $(disclosure).find('.meal-estimate').length; });
+    const estimateText = $(disclosure).find('.meal-estimate').text();
+    assert.match(estimateText, /Nutrition estimate/);
+    assert.match(estimateText, /Photo and measured food weight \(130 g\)/);
+    assert.match(estimateText, /Estimated total · Carbs 48 g · Fat 5 g/);
+    assert.match(estimateText, /Tortilla · 2 medium shells · Estimated weight 90 g · Carbs 40 g · Fat 5 g/);
+    assert.match(estimateText, /Black beans · 2 tablespoons · Estimated weight 40 g · Carbs 8 g · Fat 0 g/);
     assert.equal(timers.size, 0);
     assert.equal($(disclosure).find('.meal-reanalyze').prop('disabled'), false);
 
     $(disclosure).find('.meal-reanalyze').trigger('click');
     await until(function () { return timers.size === 1; });
     assert.equal(calls.filter(function (call) { return call.method === 'POST'; }).length, 1);
+    assert.match($(disclosure).find('.meal-estimate').text(), /Carbs 48 g/);
     disclosure.open = false;
     await until(function () { return timers.size === 0; });
 
@@ -135,7 +155,7 @@ describe('Treatments report meal analysis', function () {
     $(disclosure).find('.meal-reanalyze').trigger('click');
     await until(function () { return $(disclosure).find('.meal-reanalyze').prop('hidden'); });
     assert.match($(disclosure).find('.meal-analysis-status').text(), /Maximum food analysis runs reached/);
-    assert.match($(disclosure).find('.meal-analysis-history').text(), /Apple, Toast/);
+    assert.match($(disclosure).find('.meal-estimate').text(), /Carbs 48 g/);
   });
 
   it('shows analysis history for a standalone capture even when its photo is unavailable', async function () {
@@ -144,7 +164,12 @@ describe('Treatments report meal analysis', function () {
       if (url === photoUrl) return {ok: false, status: 404};
       assert.equal(url, analysisUrl);
       return json({enabled: true, canReanalyze: false, runs: [
-        {...run('failed'), error: 'Provider timed out'}, run('succeeded', ['Salad'])
+        {...run('failed'), error: 'Provider timed out'},
+        run('succeeded', ['Salad'], {
+          items: [{name: 'Salad', portion: '1 side salad', weightGrams: null, carbsGrams: null, fatGrams: 0}],
+          carbsGrams: null,
+          fatGrams: 0
+        })
       ]});
     });
     render(false);
@@ -156,7 +181,11 @@ describe('Treatments report meal analysis', function () {
     await until(function () { return $(disclosure).text().includes('Meal photo unavailable'); });
     assert.match($(disclosure).find('.meal-analysis-status').text(), /failed/);
     assert.match($(disclosure).find('.meal-analysis-history').text(), /Provider timed out/);
-    assert.match($(disclosure).find('.meal-analysis-history').text(), /Salad/);
+    const estimateText = $(disclosure).find('.meal-estimate').text();
+    assert.match(estimateText, /Photo only/);
+    assert.match(estimateText, /Estimated total · Carbs Unknown · Fat 0 g/);
+    assert.match(estimateText, /Salad · 1 side salad · Carbs Unknown · Fat 0 g/);
+    assert.doesNotMatch(estimateText, /Estimated weight/);
     assert.equal($(disclosure).find('.meal-reanalyze').prop('hidden'), true);
     assert.equal(timers.size, 0);
   });

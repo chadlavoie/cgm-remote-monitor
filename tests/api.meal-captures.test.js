@@ -155,16 +155,32 @@ describe('Meal capture API', function () {
     assert.deepEqual(original.body, png);
   });
 
-  it('queues one first run and re-analyzes the same original while keeping the previous result', async function () {
+  it('keeps unweighed estimates and re-analysis history independent of a linked treatment', async function () {
     const previous = ctx.mealAnalysis;
     const model = 'test/vision';
     const images = [];
+    const firstEstimate = {
+      foods: ['Apple'],
+      estimates: {
+        items: [{ name: 'Apple', portion: '1 medium apple', weightGrams: 180, carbsGrams: 25, fatGrams: 0 }],
+        carbsGrams: 25,
+        fatGrams: 0
+      }
+    };
+    const secondEstimate = {
+      foods: ['Green apple'],
+      estimates: {
+        items: [{ name: 'Green apple', portion: '1 small apple', weightGrams: 150, carbsGrams: 21, fatGrams: null }],
+        carbsGrams: 21,
+        fatGrams: null
+      }
+    };
     let allowFirst;
     const firstResult = new Promise(resolve => { allowFirst = resolve; });
     const analysis = createMealAnalysis({ openRouterApiKey: 'test-key', openRouterModel: model }, ctx, {
       async classifyPhoto(original, options) {
         images.push({ original, model: options.model });
-        return images.length === 1 ? firstResult : { foods: ['Green apple'] };
+        return images.length === 1 ? firstResult : secondEstimate;
       }
     });
     ctx.mealAnalysis = analysis;
@@ -172,6 +188,17 @@ describe('Meal capture API', function () {
 
     const id = newId();
     const path = `${route}/${id}/analysis`;
+    const treatments = ctx.store.collection(env.treatments_collection);
+    const treatment = {
+      identifier: randomUUID(),
+      eventType: 'Meal Bolus',
+      mealCaptureId: id,
+      created_at: capturedAt,
+      carbs: 17,
+      fat: 3,
+      insulin: 1.2,
+      srvModified: 1798638000000
+    };
     async function completed(count) {
       for (let polls = 0; polls < 240; polls++) {
         const state = await admin(request(app).get(path)).expect(200);
@@ -182,6 +209,9 @@ describe('Meal capture API', function () {
     }
 
     try {
+      const inserted = await treatments.insertOne(treatment);
+      const savedTreatment = await treatments.findOne({ _id: inserted.insertedId });
+      const treatmentCount = await treatments.countDocuments();
       await admin(upload(id)).send(png).expect(201);
       const pending = await admin(request(app).get(path)).expect(200);
       const firstId = pending.body.runs[0].id;
@@ -190,9 +220,9 @@ describe('Meal capture API', function () {
       await admin(upload(id)).send(png).expect(200);
       const active = await admin(request(app).post(path)).expect(202);
       assert.deepEqual(active.body.runs.map(run => run.id), [firstId]);
-      allowFirst({ foods: ['Apple'] });
+      allowFirst(firstEstimate);
       const first = await completed(1);
-      assert.deepEqual(first.runs[0].result, { foods: ['Apple'] });
+      assert.deepEqual(first.runs[0].result, firstEstimate);
       assert.equal(first.runs[0].model, model);
 
       const readOnly = await request(app).get(path).set('api-secret', viewer.accessToken).expect(200);
@@ -202,19 +232,24 @@ describe('Meal capture API', function () {
       const second = await admin(request(app).post(path)).expect(202);
       assert.notEqual(second.body.runs[0].id, firstId);
       const done = await completed(2);
-      assert.deepEqual(done.runs[0].result, { foods: ['Green apple'] });
+      assert.deepEqual(done.runs[0].result, secondEstimate);
       assert.deepEqual(done.runs[1], first.runs[0]);
       assert.equal(images.length, 2);
       for (const image of images) {
-        assert.deepEqual(image.original, { photo: png, contentType: 'image/png' });
+        const { foodWeightGrams, ...original } = image.original;
+        assert.equal(foodWeightGrams, undefined);
+        assert.deepEqual(original, { photo: png, contentType: 'image/png' });
         assert.equal(image.model, model);
       }
       const original = await admin(request(app).get(`${route}/${id}/photo`)).expect(200);
       assert.deepEqual(original.body, png);
+      assert.deepEqual(await treatments.findOne({ _id: inserted.insertedId }), savedTreatment);
+      assert.equal(await treatments.countDocuments(), treatmentCount);
     } finally {
-      allowFirst({ foods: ['Apple'] });
+      allowFirst(firstEstimate);
       analysis.stop();
       ctx.mealAnalysis = previous;
+      await treatments.deleteOne({ identifier: treatment.identifier });
     }
   });
 

@@ -62,13 +62,13 @@ describe('Meal analysis worker with MongoDB', function () {
     assert.fail('Meal analysis did not reach ' + status);
   }
 
-  it('keeps a single active run across workers and appends re-analysis without changing the first result', async function () {
+  it('passes the measured weight to both runs and keeps older labels when estimates are added', async function () {
     let respond;
     const response = new Promise(resolve => { respond = resolve; });
     let providerCalls = 0;
     const classifyPhoto = async function (original, settings) {
       providerCalls++;
-      assert.deepEqual(original, { contentType: 'image/png', photo: png });
+      assert.deepEqual(original, { contentType: 'image/png', photo: png, foodWeightGrams: 142.5 });
       assert.equal(settings.apiKey, env.openRouterApiKey);
       return response;
     };
@@ -95,16 +95,26 @@ describe('Meal analysis worker with MongoDB', function () {
     second.stop();
 
     const reanalysisModel = 'test/new-vision';
-    const next = worker(async (_photo, { model }) => {
+    const measuredEstimate = {
+      foods: ['pear'],
+      estimates: {
+        items: [{ name: 'pear', portion: '1 medium pear', weightGrams: 142.5, carbsGrams: 21, fatGrams: 0.2 }],
+        carbsGrams: 21,
+        fatGrams: 0.2,
+        foodWeightGrams: 142.5
+      }
+    };
+    const next = worker(async (original, { model }) => {
       assert.equal(model, reanalysisModel);
-      return { foods: ['pear'] };
+      assert.deepEqual(original, { contentType: 'image/png', photo: png, foodWeightGrams: 142.5 });
+      return measuredEstimate;
     }, { ...env, openRouterModel: reanalysisModel });
     const queued = await next.reanalyze(id);
     assert.equal(queued.runs[0].model, reanalysisModel);
     assert.notEqual(queued.runs[0].id, original[0].id);
     next.start();
     const history = await waitForStatus(next, id, 'succeeded');
-    assert.deepEqual(history[0].result, { foods: ['pear'] });
+    assert.deepEqual(history[0].result, measuredEstimate);
     assert.deepEqual(history[1], original[0]);
     assert.deepEqual(await ctx.mealCaptures.photo(id), { contentType: 'image/png', photo: png });
     assert.equal((await ctx.mealCaptures.get(id)).foodWeightGrams, 142.5);
