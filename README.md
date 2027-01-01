@@ -290,9 +290,17 @@ Supply `OPENROUTER_API_KEY` from your deployment's secret settings. With both
 variables configured, Nightscout queues an analysis when a new CarePortal or
 device photo is saved. It sends the original image, including embedded camera
 metadata, and the food weight in grams if a positive weight was saved with the
-photo. OpenRouter estimates portions, carbs, and fat from those inputs. The
-estimates are stored with the photo and displayed separately from logged
-treatment values. [OpenRouter image inputs](https://openrouter.ai/docs/guides/overview/multimodal/image-understanding)
+photo. OpenRouter estimates portions, carbs, protein, and fat from those inputs.
+The estimates and the model used are stored with the original photo.
+[OpenRouter image inputs](https://openrouter.ai/docs/guides/overview/multimodal/image-understanding)
+
+For a new CarePortal Meal Bolus, Snack Bolus, Carb Correction, or Combo Bolus
+with a photo, the first analysis fills blank carb, protein, and fat fields when
+it has an estimate. Entered values, including zero, take precedence. The
+Treatments report identifies fields filled from the photo. Saved carbs are
+included in Nightscout's carbs-on-board calculations. Photos on Notes,
+standalone captures, and treatments with a separate pre-bolus stay
+analysis-only.
 
 In **Reports → Treatments**, open **View meal photo** on a treatment or under
 **Recent food captures**. Select **Re-analyze** to estimate a saved meal again
@@ -300,6 +308,7 @@ with the currently configured model and the weight originally saved with the
 photo, if available. This also works for photos saved before analysis was
 enabled. The original image and earlier runs remain available with the model,
 time, and outcome of each run. A failed run can be retried with **Re-analyze**.
+Re-analysis updates the photo's history. The treatment keeps its logged values.
 
 - `GET /api/v1/meal-captures/{id}/analysis` returns the runs, newest first, and
   indicates availability and whether the caller can re-analyze.

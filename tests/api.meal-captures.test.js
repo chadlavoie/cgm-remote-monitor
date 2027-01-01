@@ -127,6 +127,11 @@ describe('Meal capture API', function () {
   it('requires authentication even on a public site and restricts deletion', async function () {
     const id = newId();
     await upload(id).send(png).expect(401);
+    await upload(id)
+      .set('api-secret', uploader.accessToken)
+      .set('X-Meal-Treatment-Id', randomUUID())
+      .send(png)
+      .expect(401);
     await admin(upload(id)).send(png).expect(201);
     for (const path of [route, `${route}/${id}`, `${route}/${id}/photo`]) {
       await request(app).get(path).expect(401);
@@ -253,10 +258,232 @@ describe('Meal capture API', function () {
     }
   });
 
+  describe('automatic nutrition for linked photo treatments', function () {
+    let previous;
+    let analysis;
+    let treatments;
+    let treatmentNote;
+    let classify;
+
+    function estimate(carbsGrams, proteinGrams, fatGrams) {
+      return {
+        foods: ['Example food'],
+        estimates: {
+          items: [{ name: 'Example food', portion: '1 serving', weightGrams: 100, carbsGrams, proteinGrams, fatGrams }],
+          carbsGrams,
+          proteinGrams,
+          fatGrams
+        }
+      };
+    }
+
+    beforeEach(function () {
+      treatmentNote = 'photo nutrition regression ' + randomUUID();
+      treatments = ctx.store.collection(env.treatments_collection);
+      classify = async () => estimate(26, 11, 8);
+      previous = ctx.mealAnalysis;
+      analysis = createMealAnalysis({ openRouterApiKey: 'test-only', openRouterModel: 'test/vision' }, ctx, {
+        classifyPhoto: (...args) => classify(...args)
+      });
+      ctx.mealAnalysis = analysis;
+      analysis.start();
+    });
+
+    afterEach(async function () {
+      analysis.stop();
+      ctx.mealAnalysis = previous;
+      await treatments.deleteMany({ notes: treatmentNote });
+    });
+
+    async function startCapture(identifier) {
+      const id = newId();
+      const uploadRequest = admin(upload(id));
+      if (identifier) uploadRequest.set('X-Meal-Treatment-Id', identifier);
+      await uploadRequest.send(png).expect(201);
+      return id;
+    }
+
+    function submit(eventType, id, identifier, fields = {}) {
+      return admin(request(app).post('/api/v1/treatments/')).send({
+        eventType,
+        identifier,
+        mealCaptureId: id,
+        notes: treatmentNote,
+        ...fields
+      }).expect(200);
+    }
+
+    async function until(check, message) {
+      for (let polls = 0; polls < 280; polls++) {
+        const ready = await check();
+        if (ready) return ready;
+        await delay(25);
+      }
+      assert.fail(message);
+    }
+
+    function completed(id, count = 1) {
+      return until(async function () {
+        const state = await admin(request(app).get(`${route}/${id}/analysis`)).expect(200);
+        return state.body.runs.length === count && state.body.runs[0].status === 'succeeded' && state.body.runs[0];
+      }, 'Meal analysis did not succeed');
+    }
+
+    function filled(identifier) {
+      return until(async function () {
+        const treatment = await treatments.findOne({ identifier });
+        return treatment?.mealNutrition && treatment;
+      }, 'Treatment did not receive its initial estimates');
+    }
+
+    it('fills only blank fields after submit, preserving an explicit zero and a concurrent edit', async function () {
+      let complete;
+      const pending = new Promise(resolve => { complete = resolve; });
+      classify = () => pending;
+      const identifier = randomUUID();
+      const id = await startCapture(identifier);
+
+      try {
+        await submit('Meal Bolus', id, identifier, { carbs: 0, insulin: 1.2 });
+        const submitted = await treatments.findOne({ identifier });
+        assert.equal(submitted.carbs, 0);
+        assert.equal(submitted.mealNutrition, undefined);
+        await admin(request(app).put('/api/v1/treatments/'))
+          .send({ ...submitted, fat: 4 })
+          .expect(200);
+        const edited = await treatments.findOne({ identifier });
+        complete(estimate(26, 11, 8));
+
+        const run = await completed(id);
+        const updated = await filled(identifier);
+        const { mealNutrition, protein, srvModified, ...unchanged } = updated;
+        assert.deepEqual(mealNutrition, { analysisId: run.id, fields: ['protein'] });
+        assert.equal(protein, 11);
+        const { mealNutritionPending, srvModified: previousModified, ...previousFields } = edited;
+        assert.equal(mealNutritionPending, true);
+        assert.ok(srvModified > previousModified);
+        assert.deepEqual(unchanged, previousFields);
+      } finally {
+        complete(estimate(26, 11, 8));
+      }
+    });
+
+    it('deduplicates simultaneous posts and preserves an edit based on a pending snapshot', async function () {
+      let complete;
+      const pending = new Promise(resolve => { complete = resolve; });
+      classify = () => pending;
+      const identifier = randomUUID();
+      const id = await startCapture(identifier);
+      const submittedFields = { created_at: new Date().toISOString(), insulin: 1.2 };
+
+      try {
+        const [firstPost, secondPost] = await Promise.all([
+          submit('Meal Bolus', id, identifier, submittedFields),
+          submit('Meal Bolus', id, identifier, submittedFields)
+        ]);
+        const openedWhilePending = await treatments.findOne({ identifier });
+        assert.equal(openedWhilePending.mealNutritionPending, true);
+        assert.equal(firstPost.body[0]._id, openedWhilePending._id.toHexString());
+        assert.equal(secondPost.body[0]._id, firstPost.body[0]._id);
+        assert.equal(await treatments.countDocuments({ identifier }), 1);
+
+        complete(estimate(26, 11, 8));
+        const autoFilled = await filled(identifier);
+        assert.equal(autoFilled.carbs, 26);
+        assert.equal(autoFilled.protein, 11);
+        assert.equal(autoFilled.fat, 8);
+
+        await admin(request(app).put('/api/v1/treatments/'))
+          .send({ ...openedWhilePending, fat: 4 })
+          .expect(200);
+        const edited = await treatments.findOne({ identifier });
+        assert.equal(edited.carbs, autoFilled.carbs);
+        assert.equal(edited.protein, autoFilled.protein);
+        assert.equal(edited.fat, 4);
+        assert.deepEqual(edited.mealNutrition, autoFilled.mealNutrition);
+        assert.equal(edited.mealNutritionPending, undefined);
+        assert.ok(edited.srvModified > autoFilled.srvModified);
+
+        const retry = await submit('Meal Bolus', id, identifier, submittedFields);
+        assert.equal(retry.body[0]._id, firstPost.body[0]._id);
+        assert.deepEqual(await treatments.findOne({ identifier }), edited);
+        assert.equal(await treatments.countDocuments({ identifier }), 1);
+      } finally {
+        complete(estimate(26, 11, 8));
+      }
+    });
+
+    it('uses a completed initial run when the treatment links later and leaves its fields alone on re-analysis', async function () {
+      classify = async () => estimate(26, 11, null);
+      const identifier = randomUUID();
+      const id = await startCapture(identifier);
+      const run = await completed(id);
+      assert.equal(await treatments.findOne({ identifier }), null);
+      await request(app).post('/api/v1/treatments/')
+        .set('api-secret', uploader.accessToken)
+        .send({ eventType: 'Snack Bolus', mealCaptureId: id, identifier, notes: treatmentNote })
+        .expect(401);
+      assert.equal(await treatments.findOne({ identifier }), null);
+
+      await submit('Snack Bolus', id, identifier);
+      const first = await filled(identifier);
+      assert.equal(first.carbs, 26);
+      assert.equal(first.protein, 11);
+      assert.equal(first.fat, undefined);
+      assert.equal(first.mealNutrition.analysisId, run.id);
+      assert.deepEqual(first.mealNutrition.fields.slice().sort(), ['carbs', 'protein']);
+
+      classify = async () => estimate(40, 17, 9);
+      await admin(request(app).post(`${route}/${id}/analysis`)).expect(202);
+      const later = await completed(id, 2);
+      assert.equal(later.result.estimates.fatGrams, 9);
+      assert.deepEqual(await treatments.findOne({ identifier }), first);
+      assert.equal(await treatments.countDocuments({ notes: treatmentNote }), 1);
+    });
+
+    it('leaves other identifiers, separately linked photos, notes and timed carbs alone', async function () {
+      let complete;
+      const pending = new Promise(resolve => { complete = resolve; });
+      classify = () => pending;
+      const captureIds = [];
+
+      async function boundCapture(identifier) {
+        const id = await startCapture(identifier);
+        captureIds.push(id);
+        return id;
+      }
+
+      try {
+        const otherIdentifier = await boundCapture(randomUUID());
+        await submit('Meal Bolus', otherIdentifier, randomUUID());
+
+        const otherPhotoIdentifier = randomUUID();
+        await boundCapture(otherPhotoIdentifier);
+        await submit('Meal Bolus', await boundCapture(), otherPhotoIdentifier);
+
+        const noteIdentifier = randomUUID();
+        await submit('Note', await boundCapture(noteIdentifier), noteIdentifier);
+
+        const timedIdentifier = randomUUID();
+        await submit('Meal Bolus', await boundCapture(timedIdentifier), timedIdentifier, { carbs: 12, preBolus: 15 });
+        const before = await treatments.find({ notes: treatmentNote }).sort({ _id: 1 }).toArray();
+        assert.equal(before.length, 5);
+        assert.equal(before.find(record => !record.identifier).carbs, 12);
+
+        complete(estimate(26, 11, 8));
+        await Promise.all(captureIds.map(id => completed(id)));
+        assert.deepEqual(await treatments.find({ notes: treatmentNote }).sort({ _id: 1 }).toArray(), before);
+      } finally {
+        complete(estimate(26, 11, 8));
+      }
+    });
+  });
+
   it('rejects invalid capture IDs, metadata, and non-raster uploads', async function () {
     const id = newId();
     await admin(upload('not-a-uuid')).send(png).expect(400);
     await admin(upload(id)).set('X-Food-Weight-Grams', '-142').send(png).expect(400);
+    await admin(upload(id)).set('X-Meal-Treatment-Id', 'not-a-uuid').send(png).expect(400);
     await admin(upload(id)).set('X-Captured-At', '2026-12-30T13:40:00').send(png).expect(400);
     await admin(upload(id)).type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg"/>').expect(415);
     await admin(upload(id)).send(Buffer.from('this is not a PNG')).expect(415);

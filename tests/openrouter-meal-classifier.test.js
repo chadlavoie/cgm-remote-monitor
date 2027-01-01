@@ -7,8 +7,8 @@ const photo = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
 const capture = { photo, contentType: 'image/jpeg' };
 const apiKey = 'dummy-openrouter-key';
 const model = 'openai/gpt-4.1-mini';
-const tortilla = { name: 'tortilla', portion: '2 medium shells', weightGrams: 90, carbsGrams: 40, fatGrams: 5 };
-const broccoli = { name: 'broccoli', portion: '3 florets', weightGrams: 50, carbsGrams: 4, fatGrams: 0 };
+const tortilla = { name: 'tortilla', portion: '2 medium shells', weightGrams: 90, carbsGrams: 40, proteinGrams: 5, fatGrams: 5 };
+const broccoli = { name: 'broccoli', portion: '3 florets', weightGrams: 50, carbsGrams: 4, proteinGrams: 1.5, fatGrams: 0 };
 
 function reply(content, finishReason = 'stop') {
   return Response.json({ choices: [{ finish_reason: finishReason, message: { content } }] });
@@ -44,16 +44,17 @@ describe('OpenRouter meal photo estimates', function () {
     assert.equal(content[0].type, 'text');
     assert.match(content[0].text, /measured total food weight is 250 g/);
     assert.match(content[0].text, /carbsGrams/);
+    assert.match(content[0].text, /proteinGrams/);
     assert.deepEqual(content[1], { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + photo.toString('base64') } });
     assert.doesNotMatch(request.body, /private note|dummy-openrouter-key/);
     assert.deepEqual(result, {
       foods: ['tortilla', 'broccoli'],
-      estimates: { items: [tortilla, broccoli], carbsGrams: 44, fatGrams: 5, foodWeightGrams: 250 }
+      estimates: { items: [tortilla, broccoli], carbsGrams: 44, proteinGrams: 6.5, fatGrams: 5, foodWeightGrams: 250 }
     });
   });
 
   it('estimates from the photo alone when weight is absent or zero and preserves unknown macros', async function () {
-    const items = [tortilla, { ...broccoli, weightGrams: null, carbsGrams: null }];
+    const items = [tortilla, { ...broccoli, weightGrams: null, carbsGrams: null, proteinGrams: null }];
     for (const foodWeightGrams of [undefined, 0]) {
       const result = await classifyPhoto({ ...capture, foodWeightGrams }, {
         apiKey,
@@ -66,7 +67,7 @@ describe('OpenRouter meal photo estimates', function () {
       });
       assert.deepEqual(result, {
         foods: ['tortilla', 'broccoli'],
-        estimates: { items, carbsGrams: null, fatGrams: 5 }
+        estimates: { items, carbsGrams: null, proteinGrams: null, fatGrams: 5 }
       });
     }
   });
@@ -85,6 +86,8 @@ describe('OpenRouter meal photo estimates', function () {
         { name: '<tortilla>' },
         { portion: 'x'.repeat(161) },
         { carbsGrams: '40' },
+        { proteinGrams: undefined },
+        { proteinGrams: -1 },
         { fatGrams: -1 },
         { weightGrams: undefined },
         { weightGrams: 1e99 },

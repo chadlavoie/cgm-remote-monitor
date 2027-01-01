@@ -6,6 +6,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { MongoClient } = require('mongodb');
 const createCaptures = require('../lib/server/meal-captures');
 const createAnalysis = require('../lib/server/meal-analysis');
+const createTreatments = require('../lib/server/treatments');
 
 const env = { openRouterApiKey: 'test-only', openRouterModel: 'test/vision' };
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -29,6 +30,7 @@ describe('Meal analysis worker with MongoDB', function () {
     db = client.db('meal_analysis_' + randomUUID() + '_test');
     ctx = { store: db, mealCaptures: undefined };
     ctx.mealCaptures = createCaptures({}, ctx);
+    ctx.treatments = createTreatments({ treatments_collection: 'treatments' }, ctx);
     workers = [];
   });
 

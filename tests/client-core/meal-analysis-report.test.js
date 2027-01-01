@@ -98,10 +98,11 @@ describe('Treatments report meal analysis', function () {
     const old = run('succeeded', ['<img src=x onerror=alert(1)>']);
     const estimate = run('succeeded', ['Tortilla', 'Black beans'], {
       items: [
-        {name: 'Tortilla', portion: '2 medium shells', weightGrams: 90, carbsGrams: 40, fatGrams: 5},
-        {name: 'Black beans', portion: '2 tablespoons', weightGrams: 40, carbsGrams: 8, fatGrams: 0}
+        {name: 'Tortilla', portion: '2 medium shells', weightGrams: 90, carbsGrams: 40, proteinGrams: 5, fatGrams: 5},
+        {name: 'Black beans', portion: '2 tablespoons', weightGrams: 40, carbsGrams: 8, proteinGrams: 3, fatGrams: 0}
       ],
       carbsGrams: 48,
+      proteinGrams: 8,
       fatGrams: 5,
       foodWeightGrams: 130
     });
@@ -137,9 +138,9 @@ describe('Treatments report meal analysis', function () {
     const estimateText = $(disclosure).find('.meal-estimate').text();
     assert.match(estimateText, /Nutrition estimate/);
     assert.match(estimateText, /Photo and measured food weight \(130 g\)/);
-    assert.match(estimateText, /Estimated total · Carbs 48 g · Fat 5 g/);
-    assert.match(estimateText, /Tortilla · 2 medium shells · Estimated weight 90 g · Carbs 40 g · Fat 5 g/);
-    assert.match(estimateText, /Black beans · 2 tablespoons · Estimated weight 40 g · Carbs 8 g · Fat 0 g/);
+    assert.match(estimateText, /Estimated total · Carbs 48 g · Protein 8 g · Fat 5 g/);
+    assert.match(estimateText, /Tortilla · 2 medium shells · Estimated weight 90 g · Carbs 40 g · Protein 5 g · Fat 5 g/);
+    assert.match(estimateText, /Black beans · 2 tablespoons · Estimated weight 40 g · Carbs 8 g · Protein 3 g · Fat 0 g/);
     assert.equal(timers.size, 0);
     assert.equal($(disclosure).find('.meal-reanalyze').prop('disabled'), false);
 
@@ -183,8 +184,8 @@ describe('Treatments report meal analysis', function () {
     assert.match($(disclosure).find('.meal-analysis-history').text(), /Provider timed out/);
     const estimateText = $(disclosure).find('.meal-estimate').text();
     assert.match(estimateText, /Photo only/);
-    assert.match(estimateText, /Estimated total · Carbs Unknown · Fat 0 g/);
-    assert.match(estimateText, /Salad · 1 side salad · Carbs Unknown · Fat 0 g/);
+    assert.match(estimateText, /Estimated total · Carbs Unknown · Protein Unknown · Fat 0 g/);
+    assert.match(estimateText, /Salad · 1 side salad · Carbs Unknown · Protein Unknown · Fat 0 g/);
     assert.doesNotMatch(estimateText, /Estimated weight/);
     assert.equal($(disclosure).find('.meal-reanalyze').prop('hidden'), true);
     assert.equal(timers.size, 0);

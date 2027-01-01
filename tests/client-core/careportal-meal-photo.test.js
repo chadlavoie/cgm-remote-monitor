@@ -103,6 +103,7 @@ describe('CarePortal meal photos', function () {
     assert.equal(treatment.options.url, '/api/v1/treatments/');
     const data = treatmentBody(treatment);
     assert.equal(data.mealCaptureId, id);
+    assert.equal(upload.options.headers['X-Meal-Treatment-Id'], data.identifier);
     assert.equal(data.foodWeightGrams, 142.25);
     assert.equal(Number(data.carbs), 17);
     assert.equal(closes, 0);
@@ -150,6 +151,7 @@ describe('CarePortal meal photos', function () {
     const retry = treatmentBody(requests[3]);
     assert.ok(original.identifier);
     assert.equal(retry.identifier, original.identifier);
+    assert.equal(requests[2].options.headers['X-Meal-Treatment-Id'], original.identifier);
     assert.equal(retry.mealCaptureId, id);
     assert.equal(closes, 0);
     requests[3].result.resolve([]);
