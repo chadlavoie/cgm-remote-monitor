@@ -58,10 +58,34 @@ describe('D3 chart interaction compatibility', function () {
       assert.strictEqual(client.chart.focus.selectAll('.entry-dot').size(), 0);
     });
   });
+  it('does not request device history during programmatic redraws after a long pause', function () {
+    client = makeChart(d3, env.window, 'mg/dl', {width: 900});
+    const originalNow = Date.now;
+    let historyRequests = 0;
+    client.loadRetroIfNeeded = () => { historyRequests += 1; };
+    Date.now = () => originalNow() + 30 * 60 * 1000;
+    try {
+      client.chart.update(false);
+      client.layout.width = 880;
+      client.chart.update(false);
+      assert.strictEqual(client.chart.inRetroMode(), false);
+
+      client.chart.theBrush.call(client.chart.brush.move, [110, 330]);
+      client.layout.width = 900;
+      client.chart.update(false);
+      assert.strictEqual(client.chart.inRetroMode(), true);
+      assert.strictEqual(historyRequests, 0);
+    } finally {
+      Date.now = originalNow;
+    }
+  });
   ['mouse', 'touch'].forEach(function (input) {
     it('centers, clamps and moves the context brush repeatedly using ' + input, function () {
       const overlay = client.chart.theBrush.select('.overlay').node();
+      const historyRequests = [];
+      client.loadRetroIfNeeded = () => { historyRequests.push(client.chart.inRetroMode()); };
       [450, 10, 890].forEach(function (x) {
+        historyRequests.length = 0;
         if (input === 'mouse') {
           mouse(overlay, 'mousedown', x, 50, 1);
           mouse(env.window, 'mouseup', x, 50);
@@ -73,7 +97,27 @@ describe('D3 chart interaction compatibility', function () {
         assert.deepStrictEqual(d3.brushSelection(client.chart.theBrush.node()), [left, left + 225]);
         const range = client.chart.createBrushedRange();
         assert.strictEqual(range[1] - range[0], client.focusRangeMS);
+        assert.deepStrictEqual(historyRequests, x === 890 ? [] : [true]);
       });
+    });
+  });
+  ['mouse', 'touch'].forEach(function (input) {
+    it('requests device history when a live drag moves back in time using ' + input, function () {
+      const overlay = client.chart.theBrush.select('.overlay').node();
+      const isMouse = input === 'mouse';
+      const dispatch = isMouse ? mouse : touch;
+      const dragTarget = isMouse ? env.window : overlay;
+      const historyRequests = [];
+      client.loadRetroIfNeeded = () => { historyRequests.push(client.chart.inRetroMode()); };
+
+      dispatch(overlay, isMouse ? 'mousedown' : 'touchstart', 890, 50, 1);
+      assert.strictEqual(client.chart.inRetroMode(), false);
+      assert.deepStrictEqual(historyRequests, []);
+
+      dispatch(dragTarget, isMouse ? 'mousemove' : 'touchmove', 650, 50, 1);
+      dispatch(dragTarget, isMouse ? 'mouseup' : 'touchend', 650, 50);
+      assert.strictEqual(client.chart.inRetroMode(), true);
+      assert.deepStrictEqual(historyRequests, [true]);
     });
   });
   ['mouse', 'touch'].forEach(function (input) {
